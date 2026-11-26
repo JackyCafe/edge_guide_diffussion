@@ -61,6 +61,8 @@ $$\mathcal L_{BCE} = -\frac{1}{N}\sum_{i=1}^{N} \left[ y_i\log(p_i) + (1-y_i)\lo
 
 $$\mathcal L_{BCE} = \begin{cases} -\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}$$
 
+
+
 ![alt text](files/image-2.png)
 
 ## 3. Weighted BCE Loss 公式
