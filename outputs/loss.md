@@ -59,7 +59,11 @@ $$\mathcal L_{BCE} = -\frac{1}{N}\sum_{i=1}^{N} \left[ y_i\log(p_i) + (1-y_i)\lo
 
 根據 Ground Truth 的不同，可以簡化為：
 
-$$\mathcal L_{BCE} = \begin{cases} -\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}$$
+$$
+\mathcal L_{BCE} = \begin{cases} -\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}
+$$
+
+
 
 
 
