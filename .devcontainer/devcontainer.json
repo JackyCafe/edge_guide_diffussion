@@ -51,6 +51,7 @@
 
   // 使用 NVIDIA Runtime（已在主機測試成功）
   "runArgs": [
+    "--name=edge-guide-diffusion-dev",
     "--runtime=nvidia",
     "--shm-size=2gb"
   ],

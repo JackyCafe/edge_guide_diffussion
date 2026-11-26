@@ -1,0 +1,52 @@
+seed: 42
+dataset:
+  root: datasets/images
+  manifest_dir: datasets/manifests
+  image_size: 512
+  channels: auto
+  mask_min: 0.2
+  mask_max: 0.45
+  resolved_channels: 1
+training:
+  device: auto
+  epochs: 200
+  batch_size: 4
+  num_workers: 2
+  accumulation: 1
+  lr: 5.0e-05
+  min_lr_ratio: 0.1
+  warmup_epochs: 5
+  amp: false
+  checkpoint_every: 5
+  val_every: 1
+  output_dir: outputs
+  d_lr_ratio: 0.5
+model:
+  base_channels: 32
+  time_dim: 128
+strategy:
+  kind: cosine
+  weights:
+    wbce: 1.0
+    dice: 1.0
+    fm: 0.1
+    adv: 0.01
+  start:
+    wbce: 1.0
+    dice: 1.0
+    fm: 0.0
+    adv: 0.0
+  end:
+    wbce: 1.0
+    dice: 1.0
+    fm: 0.1
+    adv: 0.01
+sa:
+  temperature: 0.05
+  cooling: 0.95
+  min_temperature: 0.001
+  candidates: 20
+  branch_epochs: 2
+stage: 1
+loss:
+  pos_weight: 2.0
