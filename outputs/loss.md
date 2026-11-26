@@ -96,6 +96,8 @@ $$\mathcal L_{WBCE} = -5\ln(0.2) = 8.0472$$
 
 $$\mathcal L_{MWBCE} = -\frac{ \sum_{i=1}^{N}m_i \left[ w_{pos}y_i\log(p_i) + (1-y_i)\log(1-p_i) \right] }{ \sum_{i=1}^{N}m_i + \epsilon }$$
 
+
+
 | 符號 | 說明 |
 | :--- | :--- |
 | $m_i=1$ | 缺失區域，需要計算 Loss |
