@@ -70,7 +70,11 @@ $$\mathcal L_{WBCE} = -\frac{1}{N}\sum_{i=1}^{N} \left[ w_{pos}y_i\log(p_i) + (1
 
 目前 Stage 1 設定為 `pos_weight: 5.0`，因此：
 
-$$\mathcal L_{WBCE} = \begin{cases} -5\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}$$
+$$
+\mathcal L_{WBCE} = \begin{cases} -5\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}
+$$
+
+
 
 代表當 Ground Truth 為邊緣像素時，其 Loss 及對應的梯度貢獻會放大為原本的 5 倍。
 
