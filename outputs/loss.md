@@ -40,7 +40,7 @@ Weighted BCE Loss (Weighted Binary Cross-Entropy Loss，加權二元交叉熵損
 ![alt text](files\image.png)
 假設一張影像的邊緣像素占 5%，非邊緣像素占 95%。
 
-![alt text](files\image-1.png)
+![alt text](files/image-1.png)
 如果模型將所有像素都預測為非邊緣（0），仍然可以得到 95% 的 Accuracy，但是：
 
 評估指標|	結果
@@ -79,7 +79,7 @@ $$
 -\log(1-p_i),&y_i=0
 \end{cases} $$
 
-![alt text](files\image-2.png)
+![alt text](files/image-2.png)
 
 # 3. Weighted BCE Loss 公式
 在 BCE 中加入正類別權重 \(w_{pos}\)：
@@ -119,7 +119,7 @@ $$
 
 兩者的差異可以透過下面的互動圖觀察。
 
-![alt text](files\image-3.png)
+![alt text](files/image-3.png)
 
 #5 Stage 1 使用的是 Masked Weighted BCE Loss
 由於你的研究是影像修補，而不是整張影像的邊緣偵測，因此我們只需要針對 Mask 遮罩區域計算 Loss。
@@ -172,7 +172,7 @@ DSC=\frac{2|A\cap B|}{|A|+|B|}
 }
 $$
 
-![alt text](files\image-4.png)
+![alt text](files/image-4.png)
 
 由於神經網路訓練的目標是最小化 Loss，因此將 Dice Coefficient 轉換為：
 $$
@@ -185,12 +185,12 @@ $$
 1-\frac{2|A\cap B|}{|A|+|B|}
 $$
 
-![alt text](files\image-5.png)
+![alt text](files/image-5.png)
 
 #4 實際數學計算範例
 假設有一張 5 × 5 的邊緣影像，Ground Truth 與模型預測結果如下：
 
-![alt text](files\image-6.png)
+![alt text](files/image-6.png)
 
 第一步，計算重疊程度：
 $$
@@ -291,7 +291,7 @@ Stage 1 Loss 設計中很重要的一個研究問題。
 與 F1 的關係 |	間接	| 直接相關
 是否需要 pos_weight |	是 |	否
 
-![alt text](files\image-7.png)
+![alt text](files/image-7.png)
 
 $$
 mathcal L_{Pixel}=
