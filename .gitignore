@@ -3,7 +3,21 @@
 /datasets/img/test/
 
 # 忽略模型訓練輸出
-/outputs/
+# Ignore training outputs by default
+outputs/**
+
+# Allow experiment directories
+!outputs/**/
+
+# Track experiment reports
+!outputs/**/result.md
+!outputs/**/metrics.csv
+!outputs/**/probability_stats.csv
+!outputs/**/resolved_config.yaml
+!outputs/**/dashboard_latest.png
+!outputs/**/loss.md
+!outputs/**/files/**
+
 
 # Python 快取
 __pycache__/
