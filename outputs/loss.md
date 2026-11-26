@@ -60,7 +60,11 @@ $$\mathcal L_{BCE} = -\frac{1}{N}\sum_{i=1}^{N} \left[ y_i\log(p_i) + (1-y_i)\lo
 根據 Ground Truth 的不同，可以簡化為：
 
 $$
-\mathcal L_{BCE} = \begin{cases} -\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}
+\mathcal L_{BCE} = 
+\begin{cases} 
+-\log(p_i), & y_i=1 \\\\ 
+-\log(1-p_i), & y_i=0 
+\end{cases}
 $$
 
 
@@ -77,7 +81,7 @@ $$\mathcal L_{WBCE} = -\frac{1}{N}\sum_{i=1}^{N} \left[ w_{pos}y_i\log(p_i) + (1
 目前 Stage 1 設定為 `pos_weight: 5.0`，因此：
 
 $$
-\mathcal L_{WBCE} = \begin{cases} -5\log(p_i), & y_i=1 \\ -\log(1-p_i), & y_i=0 \end{cases}
+\mathcal L_{WBCE} = \begin{cases} -5\log(p_i), & y_i=1  -\log(1-p_i), & y_i=0 \end{cases}
 $$
 
 
