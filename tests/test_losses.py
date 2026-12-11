@@ -99,7 +99,7 @@ def test_snr_loss() -> None:
         gt=ground_truth,
         mask=mask,
         t=timesteps,
-        sch=schedule,
+        schedule=schedule,
     )
 
     # 將各項 Loss 加總

@@ -1,0 +1,19 @@
+include: stage2_baseline.yaml
+
+stage: 2
+
+dataset:
+  fixed_mask: true
+  overfit:
+    enabled: true
+    num_samples: 8
+    seed: 42
+
+training:
+  epochs: 100
+  batch_size: 2
+  accumulation: 1
+  warmup_epochs: 0
+  checkpoint_every: 10
+  val_every: 1
+

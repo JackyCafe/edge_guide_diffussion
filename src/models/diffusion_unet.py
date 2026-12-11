@@ -50,24 +50,58 @@ class TimeBlock(nn.Module):
         return h + self.skip(x)
 
 class DiffusionUNet(nn.Module):
-    """DiffusionUNet：封裝對應模型或研究流程。"""
+    """多尺度時間條件 U-Net；depth=1 保留舊版架構。"""
 
-    def __init__(self, in_channels=8, out_channels=3, base=32, time_dim=128):
-        """初始化元件並儲存必要的模型參數與執行狀態。"""
+    def __init__(self, in_channels=8, out_channels=3, base=32,
+                 time_dim=128, depth=1):
         super().__init__()
+        if depth not in (1, 4):
+            raise ValueError("depth must be 1 or 4")
+        self.depth = depth
         self.time = TimeEmbedding(time_dim)
         self.down1 = TimeBlock(in_channels, base, time_dim)
         self.down2 = TimeBlock(base, base * 2, time_dim)
-        self.mid = TimeBlock(base * 2, base * 2, time_dim)
         self.up1 = TimeBlock(base * 3, base, time_dim)
+        if depth == 4:
+            self.down3 = TimeBlock(base * 2, base * 4, time_dim)
+            self.down4 = TimeBlock(base * 4, base * 8, time_dim)
+            self.down5 = TimeBlock(base * 8, base * 8, time_dim)
+            self.mid = TimeBlock(base * 8, base * 8, time_dim)
+            self.up4 = TimeBlock(base * 16, base * 8, time_dim)
+            self.up3 = TimeBlock(base * 12, base * 4, time_dim)
+            self.up2 = TimeBlock(base * 6, base * 2, time_dim)
+        else:
+            self.mid = TimeBlock(base * 2, base * 2, time_dim)
         self.out = nn.Conv2d(base, out_channels, 3, padding=1)
 
+    @staticmethod
+    def _up(x, skip):
+        x = F.interpolate(x, size=skip.shape[-2:], mode="nearest")
+        return torch.cat([x, skip], dim=1)
+
     def forward(self, x_t, t, condition):
-        """執行模型前向傳播，回傳對應的預測張量。"""
         te = self.time(t)
-        x = torch.cat([x_t, condition], 1)
-        a = self.down1(x, te)
+        a = self.down1(torch.cat([x_t, condition], dim=1), te)
         b = self.down2(F.avg_pool2d(a, 2), te)
-        m = self.mid(b, te)
-        u = F.interpolate(m, size=a.shape[-2:], mode='nearest')
-        return self.out(self.up1(torch.cat([u, a], 1), te))
+        if self.depth == 4:
+            c = self.down3(F.avg_pool2d(b, 2), te)
+            d = self.down4(F.avg_pool2d(c, 2), te)
+            e = self.down5(F.avg_pool2d(d, 2), te)
+            m = self.mid(e, te)
+            m = self.up4(self._up(m, d), te)
+            m = self.up3(self._up(m, c), te)
+            m = self.up2(self._up(m, b), te)
+        else:
+            m = self.mid(b, te)
+        return self.out(self.up1(self._up(m, a), te))
+
+
+def build_diffusion_unet(cfg, channels):
+    model = cfg["model"]
+    return DiffusionUNet(
+        in_channels=2 * channels + 2,
+        out_channels=channels,
+        base=model["base_channels"],
+        time_dim=model["time_dim"],
+        depth=model.get("diffusion_unet", {}).get("depth", 1),
+    )

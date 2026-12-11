@@ -1,0 +1,40 @@
+include: base.yaml
+
+stage: 2
+
+training:
+  epochs: 200
+  batch_size: 2
+  accumulation: 4
+  lr: 0.0001
+  warmup_epochs: 10
+  min_lr_ratio: 0.1
+  checkpoint_every: 5
+  val_every: 1
+
+strategy:
+  kind: fixed
+  weights:
+    noise: 1.0
+    hole: 0.0
+    boundary: 0.0
+    vgg: 0.0
+    adv: 0.0
+    fm: 0.0
+
+loss:
+  snr_gamma: 5.0
+  snr_weighting: false
+  vgg_enabled: false
+  gan_start_epoch: 9999
+  vgg_max_t: 500
+  boundary_kernel: 11
+
+diffusion:
+  timesteps: 1000
+  beta_start: 0.0001
+  beta_end: 0.02
+  sample_steps: 50
+
+checkpoint:
+  stage1: outputs/experiments/stage1_fm10to1_dlr01_dilated8/G1_best_f1.pth

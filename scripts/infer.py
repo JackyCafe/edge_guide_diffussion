@@ -6,8 +6,8 @@ import torch
 from PIL import Image
 from src.data.transforms import image_tensor, detect_channels
 from src.data.masks import rectangle_mask
-from src.models.edge_generator import EdgeGenerator
-from src.models.diffusion_unet import DiffusionUNet
+from src.models.edge_generator import build_edge_generator
+from src.models.diffusion_unet import build_diffusion_unet
 from src.diffusion.schedule import DiffusionSchedule
 from src.pipelines.inference import inpaint
 from src.utils.config import load_config
@@ -36,13 +36,8 @@ def main():
             cfg['dataset']['image_size'],
             channels=channels).unsqueeze(0).to(device
         )
-    g1 = EdgeGenerator(input_channels=channels + 2, base=base).to(device)
-    g2 = DiffusionUNet(
-        in_channels=2 * channels + 2,
-        out_channels=channels,
-        base=base,
-        time_dim=cfg['model']['time_dim']).to(device
-    )
+    g1 = build_edge_generator(cfg, channels).to(device)
+    g2 = build_diffusion_unet(cfg, channels).to(device)
     for model, path in [(g1, a.stage1), (g2, a.stage2)]:
         state = load_checkpoint(path, device)
         model.load_state_dict(state['G'] if 'G' in state else state)
@@ -50,15 +45,17 @@ def main():
     mask = rectangle_mask(
         image.shape[-2],
         image.shape[-1],
-        torch.Generator().manual_seed(cfg['seed'])).unsqueeze(0).to(device
-    )
+        torch.Generator().manual_seed(cfg['seed']),
+        cfg['dataset']['mask_min'], cfg['dataset']['mask_max'],
+    ).unsqueeze(0).to(device)
     d = cfg['diffusion']
     schedule = DiffusionSchedule(
         d['timesteps'],
         d['beta_start'],
         d['beta_end']).to(device
     )
-    output, _ = inpaint(image, mask, g1, g2, schedule, d['sample_steps'], cfg['seed'])
+    output, _ = inpaint(image, mask, g1, g2, schedule, d['sample_steps'], cfg['seed'],
+                        edge_options=cfg['dataset'].get('edge', {}))
     save_rgb(output, a.out)
     print(a.out)
 if __name__ == '__main__':

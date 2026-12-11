@@ -6,9 +6,9 @@ import torch
 from torch import nn
 from torch.optim import AdamW
 from tqdm import tqdm
-from src.models.diffusion_unet import DiffusionUNet
+from src.models.diffusion_unet import build_diffusion_unet
 from src.models.image_discriminator import ImageDiscriminator
-from src.models.edge_generator import EdgeGenerator
+from src.models.edge_generator import build_edge_generator
 from src.diffusion.schedule import DiffusionSchedule
 from src.diffusion.forward import noise_images, predict_x0
 from src.losses.diffusion_loss import diffusion_losses
@@ -37,14 +37,9 @@ class Stage2Trainer:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         base = cfg['model']['base_channels']
         channels = cfg['dataset']['resolved_channels']
-        self.G = DiffusionUNet(
-            in_channels=2 * channels + 2,
-            out_channels=channels,
-            base=base,
-            time_dim=cfg['model']['time_dim']).to(device
-        )
+        self.G = build_diffusion_unet(cfg, channels).to(device)
         self.D = ImageDiscriminator(in_channels=channels, base=base).to(device)
-        self.G1 = EdgeGenerator(input_channels=channels + 2, base=base).to(device)
+        self.G1 = build_edge_generator(cfg, channels).to(device)
         ckpt = load_checkpoint(cfg['checkpoint']['stage1'], device)
         self.G1.load_state_dict(ckpt['G'] if 'G' in ckpt else ckpt)
         self.G1.eval().requires_grad_(False)
@@ -64,6 +59,8 @@ class Stage2Trainer:
             False
         ) else None
         self.best = float('-inf')
+        self.best_hole = float('-inf')
+        self.best_ssim = float('-inf')
 
     def state_dict(self):
         """state_dict：執行此模組的對應運算或資料處理。"""
@@ -72,6 +69,8 @@ class Stage2Trainer:
             'D': self.D.state_dict(),
             'opt_g': self.opt_g.state_dict(),
             'opt_d': self.opt_d.state_dict(),
+            'best_hole': self.best_hole,
+            'best_ssim': self.best_ssim,
             'best': self.best
         }
 
@@ -82,12 +81,16 @@ class Stage2Trainer:
         self.opt_g.load_state_dict(s['opt_g'])
         self.opt_d.load_state_dict(s['opt_d'])
         self.best = s.get('best', float('-inf'))
+        self.best_hole = s.get('best_hole', float('-inf'))
+        self.best_ssim = s.get('best_ssim', float('-inf'))
 
     def train_epochs(self, start, end, weights, save_artifacts=True):
         """依設定執行訓練，並更新驗證指標及模型檢查點。"""
+        import time
         accum = self.cfg['training'].get('accumulation', 1)
         # 依 Epoch 套用對應的 Loss 權重與學習率。
         for epoch in range(start, end):
+            started = time.monotonic()
             self.train_loader.dataset.set_epoch(epoch)
             self.G.train()
             self.D.train()
@@ -98,7 +101,11 @@ class Stage2Trainer:
                     strategy['end'],
                     self.cfg['training']['epochs'] - 1).get_weights(epoch
                 )
-            weights_epoch = effective_weights(2, epoch, weights)
+            weights_epoch = effective_weights(
+                2, epoch, weights,
+                gan_start=self.cfg['loss'].get('gan_start_epoch', 150),
+                gan_warmup=self.cfg['loss'].get('gan_warmup_epochs', 20),
+            )
             lr = learning_rate(
                 epoch,
                 self.cfg['training']['epochs'],
@@ -118,6 +125,9 @@ class Stage2Trainer:
             self.opt_g.zero_grad(set_to_none=True)
             epoch_loss_sum = 0.0
             epoch_samples = 0
+            keys = ('noise', 'hole', 'boundary', 'vgg', 'adv', 'fm', 'd_loss')
+            sums = dict.fromkeys(keys, 0.0)
+            group_samples = 0
             for idx, batch in enumerate(tqdm(self.train_loader, desc=f'S2 epoch {epoch}', leave=False)):
                 image = batch['image'].to(self.device)
                 masked = batch['masked_image'].to(self.device)
@@ -156,6 +166,7 @@ class Stage2Trainer:
                     0) > 0 or weights_epoch.get('fm',
                     0
                 ) > 0
+                parts.update({k: loss.new_zeros(()) for k in ('adv', 'fm', 'd_loss')})
                 if use_gan:
                     low = t < self.schedule.timesteps // 5
                     if low.any():
@@ -163,70 +174,84 @@ class Stage2Trainer:
                         real = image[low]
                         self.opt_d.zero_grad(set_to_none=True)
                         ld = hinge_d(self.D(real), self.D(fake.detach()))
+                        parts['d_loss'] = ld.detach()
                         ld.backward()
                         self.opt_d.step()
                         for p in self.D.parameters():
                             p.requires_grad_(False)
                         fake_score, fake_features = self.D(fake, return_features=True)
-                        loss = loss + weights_epoch.get('adv', 0) * hinge_g(fake_score)
+                        parts['adv'] = hinge_g(fake_score)
+                        loss = loss + weights_epoch.get('adv', 0) * parts['adv']
                         if weights_epoch.get('fm', 0) > 0:
                             with torch.no_grad():
                                 _, real_features = self.D(real, return_features=True)
                             fm = sum(((a - b.detach()).abs().mean() for a, b in zip(fake_features, real_features))) / len(fake_features)
+                            parts['fm'] = fm
                             loss = loss + weights_epoch['fm'] * fm
                         for p in self.D.parameters():
                             p.requires_grad_(True)
                 epoch_loss_sum += loss.detach().item() * image.shape[0]
                 epoch_samples += image.shape[0]
-                (loss / accum).backward()
+                for key in keys:
+                    sums[key] += parts[key].detach().item() * image.shape[0]
+                group_samples += image.shape[0]
+                (loss * image.shape[0]).backward()
                 if (idx + 1) % accum == 0 or idx + 1 == len(self.train_loader):
+                    for parameter in self.G.parameters():
+                        if parameter.grad is not None:
+                            parameter.grad.div_(group_samples)
+                    group_samples = 0
                     nn.utils.clip_grad_norm_(self.G.parameters(), 1)
                     self.opt_g.step()
                     self.opt_g.zero_grad(set_to_none=True)
             # 最佳 PSNR 必須由完整驗證集的反向取樣結果決定。
-            metrics = evaluate_stage2(
-                self.G,
-                self.G1,
-                self.schedule,
-                self.val_loader,
-                self.device,
-                self.cfg['diffusion']['sample_steps']
-            )
+            metric_keys = ('psnr', 'ssim', 'mae', 'hole_psnr', 'hole_mae',
+                           'boundary_mae', 'known_mae')
+            metrics = dict.fromkeys(metric_keys, float('nan'))
+            every = max(1, self.cfg['training'].get('val_every', 1))
+            validate = (epoch + 1) % every == 0 or epoch + 1 == end
+            if validate:
+                metrics.update(evaluate_stage2(
+                    self.G, self.G1, self.schedule, self.val_loader,
+                    self.device, self.cfg['diffusion']['sample_steps'],
+                ))
             metrics['train_loss'] = epoch_loss_sum / max(epoch_samples, 1)
-            metrics.update({f'weight_{k}': v for k, v in weights_epoch.items()})
+            for key in keys:
+                metrics[f'train_{key}'] = sums[key] / max(epoch_samples, 1)
+            for key in keys[:-1]:
+                metrics[f'weighted_{key}'] = (
+                    metrics[f'train_{key}'] * weights_epoch.get(key, 0)
+                )
+            metrics.update({f'weight_{k}': weights_epoch.get(k, 0) for k in keys[:-1]})
             metrics['g_lr'] = self.opt_g.param_groups[0]['lr']
             metrics['d_lr'] = self.opt_d.param_groups[0]['lr']
+            metrics['epoch_seconds'] = time.monotonic() - started
             score = metrics['psnr']
-            append_metrics(
-                self.run_dir / 'metrics.csv',
-                {'epoch': epoch, **metrics, 'score': score}
-            ) if save_artifacts else None
-            if score > self.best:
-                self.best = score
-                save_checkpoint(
-                    self.run_dir / 'G2_best_psnr.pth',
-                    epoch=epoch,
-                    **self.state_dict()
-                ) if save_artifacts else None
-            if save_artifacts and (epoch + 1) % self.cfg['training']['checkpoint_every'] == 0:
-                save_checkpoint(
-                    self.run_dir / 'G2_latest.pth',
-                    epoch=epoch,
-                    **self.state_dict()
-                )
-            if save_artifacts and epoch == 149:
-                save_checkpoint(
-                    self.run_dir / 'G2_epoch_0150.pth',
-                    epoch=epoch,
-                    **self.state_dict()
-                )
-            if save_artifacts and epoch == 199:
-                save_checkpoint(
-                    self.run_dir / 'G2_epoch_0200.pth',
-                    epoch=epoch,
-                    **self.state_dict()
-                )
             if save_artifacts:
+                append_metrics(self.run_dir / 'metrics.csv',
+                               {'epoch': epoch, **metrics, 'score': score})
+            improved = []
+            if validate:
+                for key, attr, filename in (
+                    ('psnr', 'best', 'G2_best_psnr.pth'),
+                    ('hole_psnr', 'best_hole', 'G2_best_hole_psnr.pth'),
+                    ('ssim', 'best_ssim', 'G2_best_ssim.pth'),
+                ):
+                    if metrics[key] > getattr(self, attr):
+                        setattr(self, attr, metrics[key])
+                        improved.append(filename)
+            if save_artifacts:
+                for filename in improved:
+                    save_checkpoint(self.run_dir / filename, epoch=epoch,
+                                    **self.state_dict())
+                if (epoch + 1) % self.cfg['training']['checkpoint_every'] == 0 or epoch + 1 == end:
+                    save_checkpoint(self.run_dir / 'G2_latest.pth', epoch=epoch,
+                                    **self.state_dict())
+                if epoch + 1 == self.cfg['training']['epochs']:
+                    save_checkpoint(self.run_dir / 'G2_final.pth', epoch=epoch,
+                                    **self.state_dict())
+            if save_artifacts:
+                self.G.eval()
                 batch = next(iter(self.val_loader))
                 with torch.no_grad():
                     original = batch['image'][:1].to(self.device)
@@ -246,8 +271,8 @@ class Stage2Trainer:
                     )
                 save_preview(
                     self.run_dir / 'visuals' / f'epoch_{epoch + 1:04d}_preview.png',
-                    [original[0], mask[0] * 2 - 1, guide[0] * 2 - 1, sampled[0]],
-                    ['Original', 'Mask', 'G1 Edge Guide', 'DDIM Sampling']
+                    [original[0], masked[0], mask[0] * 2 - 1, guide[0] * 2 - 1, sampled[0]],
+                    ['Original', 'Masked', 'Mask', 'G1 Edge Guide', 'DDIM Sampling']
                 )
                 update_dashboard(
                     self.run_dir / 'metrics.csv',

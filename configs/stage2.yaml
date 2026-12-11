@@ -19,4 +19,13 @@ diffusion:
   beta_end: 0.02
   sample_steps: 50
 checkpoint:
-  stage1: outputs/experiments/stage1_fixed/G1_best_f1.pth
+  stage1: outputs/experiments/stage1_fm10to1_dlr01_dilated8/G1_best_f1.pth
+
+model:
+  edge_generator:
+    residual_blocks: 8
+    dilations: [1, 2, 4, 8, 1, 2, 4, 8]
+  diffusion_unet:
+    depth: 4
+dataset:
+  known_edge_source: masked

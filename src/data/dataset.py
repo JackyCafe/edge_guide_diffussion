@@ -17,12 +17,14 @@ class InpaintingDataset(Dataset):
     def __init__(
         self,
         manifest,
-        size=256,
+        size=512,
         seed=42,
         train=True,
         min_frac=0.2,
         max_frac=0.45,
-        channels='auto'
+        channels='auto',
+        edge_options=None,
+        fixed_mask=False
     ):
         """初始化元件並儲存必要的模型參數與執行狀態。"""
         manifest = Path(manifest)
@@ -34,6 +36,8 @@ class InpaintingDataset(Dataset):
         self.seed = seed
         self.train = train
         self.epoch = 0
+        self.edge_options = dict(edge_options or {})
+        self.fixed_mask = fixed_mask
         self.min_frac = min_frac
         self.max_frac = max_frac
         if channels == 'auto':
@@ -64,12 +68,12 @@ class InpaintingDataset(Dataset):
         path = self.paths[index]
         with Image.open(path) as im:
             image = image_tensor(im, self.size, channels=self.channels)
-        edge = canny_edge(image)
+        edge = canny_edge(image, **self.edge_options)
         stable = int.from_bytes(
             hashlib.sha256(path.encode()).digest()[:8],
             'little'
         ) % 2 ** 31
-        generator = torch.Generator().manual_seed(self.seed + stable + (self.epoch * 1000003 if self.train else 0))
+        generator = torch.Generator().manual_seed(self.seed + stable + (self.epoch * 1000003 if self.train and not self.fixed_mask else 0))
         mask = rectangle_mask(
             self.size,
             self.size,

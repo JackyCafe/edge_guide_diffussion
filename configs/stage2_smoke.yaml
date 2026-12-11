@@ -1,0 +1,11 @@
+include: stage2_overfit.yaml
+training:
+  epochs: 1
+  batch_size: 1
+  num_workers: 0
+  checkpoint_every: 1
+dataset:
+  overfit:
+    num_samples: 2
+diffusion:
+  sample_steps: 2
