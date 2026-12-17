@@ -1,0 +1,8 @@
+include: stage1_v2_overfit.yaml
+
+
+training:
+  epochs: 500
+  checkpoint_every: 25
+loss:
+  pos_weight: 3.0

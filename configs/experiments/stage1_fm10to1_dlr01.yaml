@@ -1,0 +1,36 @@
+
+include: ../stage1.yaml
+
+stage: 1
+
+training:
+  epochs: 200
+  d_lr_ratio: 0.1
+
+strategy:
+  kind: cosine
+
+  start:
+    wbce: 1.0
+    dice: 1.0
+    fm: 10.0
+    adv: 0.0
+
+  end:
+    wbce: 1.0
+    dice: 1.0
+    fm: 1.0
+    adv: 0.0
+
+loss:
+  pos_weight: 3.0
+
+logging:
+  gradient:
+    enabled: true
+    every_n_steps: 100
+    cosine_similarity: true
+    save_dashboard: true
+
+preview:
+  fixed_index: 0

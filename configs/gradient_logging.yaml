@@ -1,0 +1,6 @@
+logging:
+  gradient:
+    enabled: true
+    every_n_steps: 100
+    cosine_similarity: true
+    save_dashboard: true

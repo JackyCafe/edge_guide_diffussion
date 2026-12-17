@@ -29,15 +29,19 @@ from torch import nn
 class ResidualBlock(nn.Module):
     """使用兩層卷積與殘差連接的特徵學習模組。"""
 
-    def __init__(self, channels):
+    def __init__(self, channels, dilation=1):
         super().__init__()
+
+        if not isinstance(dilation, int) or dilation < 1:
+            raise ValueError("dilation must be a positive integer")
 
         self.net = nn.Sequential(
             nn.Conv2d(
                 channels,
                 channels,
                 kernel_size=3,
-                padding=1
+                padding=dilation,
+                dilation=dilation,
             ),
             nn.InstanceNorm2d(channels),
             nn.ReLU(inplace=False),
@@ -143,7 +147,8 @@ class EdgeGenerator(nn.Module):
         self,
         input_channels=5,
         base=32,
-        residual_blocks=4
+        residual_blocks=4,
+        dilations=None,
     ):
         super().__init__()
 
@@ -159,6 +164,12 @@ class EdgeGenerator(nn.Module):
             raise ValueError(
                 "residual_blocks 必須至少為 1"
             )
+
+        if dilations is None:
+            dilations = [1] * residual_blocks
+        if len(dilations) != residual_blocks:
+            raise ValueError("dilations length must equal residual_blocks")
+        self.dilations = tuple(dilations)
 
         # -----------------------------------------
         # 1. Encoder
@@ -190,8 +201,8 @@ class EdgeGenerator(nn.Module):
 
         self.mid = nn.Sequential(
             *[
-                ResidualBlock(base * 4)
-                for _ in range(residual_blocks)
+                ResidualBlock(base * 4, dilation=dilation)
+                for dilation in self.dilations
             ]
         )
 
@@ -253,3 +264,15 @@ class EdgeGenerator(nn.Module):
         logits = self.output_conv(x)
 
         return logits
+
+
+def build_edge_generator(cfg, channels):
+    """建立與 YAML 相符的 G1；Stage 1/2 與推論共用。"""
+    model = cfg["model"]
+    options = model.get("edge_generator", {})
+    return EdgeGenerator(
+        input_channels=channels + 2,
+        base=model["base_channels"],
+        residual_blocks=options.get("residual_blocks", 4),
+        dilations=options.get("dilations"),
+    )

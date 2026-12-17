@@ -279,6 +279,238 @@ def _stage_number(stage):
         return 2
     raise ValueError(f"不支援的 Stage：{stage!r}")
 
+def _update_stage2_dashboard(rows, png_path, previews):
+    """Stage 2 影像重建品質與 Loss 監控。"""
+
+    config = STAGE_CONFIG[2]
+
+    height = 23 + 2.7 * len(previews)
+
+    fig = plt.figure(
+        figsize=(18, height),
+        constrained_layout=True,
+    )
+
+    grid = fig.add_gridspec(
+        7 + len(previews),
+        3,
+        height_ratios=[1.0] * 6
+        + [0.18]
+        + [1.3] * len(previews),
+    )
+
+    # ========================================
+    # A. Reconstruction Quality
+    # ========================================
+
+    metric_groups = [
+        (
+            "PSNR",
+            "dB",
+            [
+                ("psnr", "Full PSNR"),
+                ("hole_psnr", "Hole PSNR"),
+            ],
+        ),
+        (
+            "SSIM",
+            "SSIM",
+            [
+                ("ssim", "Full SSIM"),
+                ("hole_ssim", "Hole SSIM"),
+            ],
+        ),
+        (
+            "MAE",
+            "MAE",
+            [
+                ("mae", "Full MAE"),
+                ("hole_mae", "Hole MAE"),
+            ],
+        ),
+        (
+            "Boundary MAE",
+            "MAE",
+            [
+                ("boundary_mae", "Boundary MAE"),
+            ],
+        ),
+        (
+            "Known Region MAE",
+            "MAE",
+            [
+                ("known_mae", "Known MAE"),
+            ],
+        ),
+        (
+            "Noise MSE by Region",
+            "MSE",
+            [
+                ("train_noise_hole", "Hole Noise"),
+                ("train_noise_known", "Known Noise"),
+            ],
+        ),
+    ]
+
+    for index, (title, ylabel, metrics) in enumerate(
+        metric_groups
+    ):
+        ax = fig.add_subplot(
+            grid[index // 3, index % 3]
+        )
+
+        _draw_metric_group(
+            ax,
+            rows,
+            metrics,
+            title,
+            ylabel,
+        )
+
+    # ========================================
+    # B. Training Loss
+    # ========================================
+
+    losses = [
+        ("train_g_loss", "Generator Total Loss"),
+        ("train_noise", "Noise Loss"),
+        ("train_hole", "Hole Loss"),
+        ("train_boundary", "Boundary Loss"),
+        ("train_vgg", "VGG Perceptual Loss"),
+    ]
+
+    for index, (key, title) in enumerate(losses):
+        ax = fig.add_subplot(
+            grid[2 + index // 3, index % 3]
+        )
+
+        _draw_single_loss(ax, rows, key, title)
+
+    ax = fig.add_subplot(grid[3, 2])
+
+    _draw_metric_group(
+        ax,
+        rows,
+        [
+            ("train_adv", "Adversarial"),
+            ("train_fm", "Feature Matching"),
+        ],
+        "Adversarial / FM Loss",
+        "Loss",
+    )
+
+    # ========================================
+    # C. Optimization Analysis
+    # ========================================
+
+    ax = fig.add_subplot(grid[4, 0])
+
+    _draw_weighted_contributions(
+        ax,
+        rows,
+        config["components"],
+    )
+
+    ax = fig.add_subplot(grid[4, 1])
+    _draw_recent_loss(ax, rows)
+
+    ax = fig.add_subplot(grid[4, 2])
+
+    _draw_single_loss(
+        ax,
+        rows,
+        "train_d_loss",
+        "Discriminator Loss",
+    )
+
+    ax = fig.add_subplot(grid[5, 0])
+    _draw_weights(ax, rows, config["components"])
+
+    ax = fig.add_subplot(grid[5, 1])
+    _draw_learning_rates(ax, rows)
+
+    ax = fig.add_subplot(grid[5, 2])
+
+    _draw_metric_group(
+        ax,
+        rows,
+        [("epoch_seconds", "Epoch Runtime")],
+        "Epoch Runtime",
+        "Seconds",
+    )
+
+    # ========================================
+    # D. Visual Reconstruction
+    # ========================================
+
+    heading = fig.add_subplot(grid[6, :])
+    heading.axis("off")
+
+    heading.text(
+        0.5,
+        0.5,
+        "LATEST EPOCH VISUAL FEEDBACK",
+        ha="center",
+        va="center",
+        fontsize=12,
+        fontweight="bold",
+    )
+
+    for index, path in enumerate(previews):
+        ax = fig.add_subplot(grid[7 + index, :])
+
+        with Image.open(path) as source:
+            image = source.convert("RGB")
+            ax.imshow(image)
+
+        ax.set_title(path.stem, fontsize=10)
+        ax.axis("off")
+
+    fig.suptitle(
+        "Edge-Diffusion Stage 2 | "
+        "Reconstruction & Loss Monitor V2",
+        fontsize=16,
+        fontweight="bold",
+    )
+
+    png_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    fig.savefig(png_path, dpi=130)
+    plt.close(fig)
+
+
+def _draw_metric_group(ax, rows, metrics, title, ylabel):
+    """繪製相同量綱的指標，並標示缺少的資料。"""
+    missing = []
+    plotted = False
+
+    for key, label in metrics:
+        pairs = get_metric_pairs(rows, key)
+
+        if pairs:
+            _draw_line(ax, pairs, label=label)
+            plotted = True
+        else:
+            missing.append(label)
+
+    _format_axis(ax, title, ylabel=ylabel)
+
+    if plotted:
+        ax.legend(fontsize=8, loc="best")
+
+    if missing:
+        ax.text(
+            0.02,
+            0.02,
+            "N/A: " + ", ".join(missing),
+            transform=ax.transAxes,
+            fontsize=8,
+            color="gray",
+        )
+
 
 def update_dashboard(csv_path, png_path, stage):
     """更新 Loss-Centric Dashboard；保留原有 Trainer 呼叫方式。"""
@@ -292,6 +524,16 @@ def update_dashboard(csv_path, png_path, stage):
     config = STAGE_CONFIG[stage_id]
     visual_dir = png_path.parent / "visuals"
     previews = sorted(visual_dir.glob("epoch_*_preview.png"))[-5:]
+
+    # Stage 2 使用獨立的 Reconstruction Dashboard。
+    if stage_id == 2:
+        _update_stage2_dashboard(
+            rows,
+            png_path,
+            previews,
+        )
+        return
+    return
 
     # 四排三欄監控圖 + Preview 區域標題 + 最多五排影像。
     height = 15.5 + 2.7 * len(previews)

@@ -1,0 +1,74 @@
+seed: 42
+dataset:
+  root: datasets/images
+  manifest_dir: datasets/manifests
+  image_size: 512
+  channels: auto
+  mask_min: 0.2
+  mask_max: 0.45
+  known_edge_source: masked
+  fixed_mask: true
+  overfit:
+    enabled: true
+    num_samples: 2
+    seed: 42
+  resolved_channels: 1
+training:
+  device: auto
+  epochs: 1
+  batch_size: 1
+  num_workers: 0
+  accumulation: 1
+  lr: 0.0001
+  min_lr_ratio: 0.1
+  warmup_epochs: 0
+  amp: false
+  checkpoint_every: 1
+  val_every: 1
+  output_dir: outputs
+model:
+  base_channels: 32
+  time_dim: 128
+  edge_generator:
+    residual_blocks: 8
+    dilations:
+    - 1
+    - 2
+    - 4
+    - 8
+    - 1
+    - 2
+    - 4
+    - 8
+  diffusion_unet:
+    depth: 4
+strategy:
+  kind: fixed
+  weights:
+    noise: 1.0
+    hole: 0.0
+    boundary: 0.0
+    vgg: 0.0
+    adv: 0.0
+    fm: 0.0
+sa:
+  temperature: 0.05
+  cooling: 0.95
+  min_temperature: 0.001
+  candidates: 20
+  branch_epochs: 2
+stage: 2
+loss:
+  snr_gamma: 5.0
+  snr_weighting: false
+  vgg_enabled: false
+  gan_start_epoch: 9999
+  vgg_max_t: 500
+  boundary_kernel: 11
+diffusion:
+  timesteps: 1000
+  beta_start: 0.0001
+  beta_end: 0.02
+  sample_steps: 2
+checkpoint:
+  stage1: outputs/experiments/stage1_fm10to1_dlr01_dilated8/G1_best_f1.pth

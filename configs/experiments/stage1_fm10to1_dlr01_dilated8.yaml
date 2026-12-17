@@ -1,0 +1,6 @@
+include: stage1_fm10to1_dlr01.yaml
+
+model:
+  edge_generator:
+    residual_blocks: 8
+    dilations: [1, 2, 4, 8, 1, 2, 4, 8]

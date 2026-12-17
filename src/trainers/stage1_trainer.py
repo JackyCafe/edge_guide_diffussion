@@ -6,6 +6,7 @@ Loss:
     D1 = Hinge Discriminator Loss
 
 每個 Epoch 輸出：
+    - gradient_stats.csv / gradient_dashboard.png
     - metrics.csv
     - TensorBoard
     - Preview PNG
@@ -23,7 +24,7 @@ from torch.optim import Adam
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
-from src.models.edge_generator import EdgeGenerator
+from src.models.edge_generator import build_edge_generator
 from src.models.edge_discriminator import EdgeDiscriminator
 
 from src.losses.edge_loss import edge_losses, feature_matching
@@ -41,7 +42,12 @@ from src.utils.stage1_hole_monitor import (
     save_stage1_hole_preview,
     select_preview_index,
 )
-
+from src.utils.gradient_metrics import (
+    compute_loss_gradient_stats,
+    average_gradient_stats,
+    update_gradient_dashboard,
+    parameter_gradient_norm,
+)
 
 class Stage1Trainer:
     """管理 Stage 1 G1 / D1 訓練、驗證與輸出。"""
@@ -68,6 +74,15 @@ class Stage1Trainer:
         self.metrics_path = self.run_dir / "metrics.csv"
         self.probability_path = self.run_dir / "probability_stats.csv"
 
+        self.gradient_path = self.run_dir / "gradient_stats.csv"
+        gradient_cfg = cfg.get("logging", {}).get("gradient", {})
+        self.gradient_enabled = gradient_cfg.get("enabled", True)
+        self.gradient_interval = int(gradient_cfg.get("every_n_steps", 100))
+        self.gradient_cosine = gradient_cfg.get("cosine_similarity", True)
+        self.gradient_dashboard = gradient_cfg.get("save_dashboard", True)
+        if self.gradient_interval < 1:
+            raise ValueError("gradient.every_n_steps must be >= 1")
+
         self.writer = SummaryWriter(
             log_dir=str(self.run_dir / "tensorboard")
         )
@@ -79,10 +94,7 @@ class Stage1Trainer:
         self.image_channels = channels
         self._validate_loader_channels()
 
-        self.G = EdgeGenerator(
-            input_channels=channels + 2,
-            base=base
-        ).to(device)
+        self.G = build_edge_generator(cfg, channels).to(device)
 
         self.D = EdgeDiscriminator(
             base=base
@@ -287,6 +299,11 @@ class Stage1Trainer:
             min_gt_edges=self.cfg.get("preview", {}).get("min_gt_edges", 10),
             empty_fraction=self.cfg.get("preview", {}).get("empty_fraction", 0.1),
         )
+        fixed_index = self.cfg.get("preview", {}).get("fixed_index")
+        if fixed_index is not None:
+            sample_index = int(fixed_index)
+            if not 0 <= sample_index < len(val_dataset):
+                raise ValueError("preview.fixed_index out of range")
         sample = val_dataset[sample_index]
         actual_channels = int(sample["image"].shape[0])
         if actual_channels != self.image_channels:
@@ -426,6 +443,7 @@ class Stage1Trainer:
             }
 
             epoch_samples = 0
+            gradient_records = []
 
             progress = tqdm(
                 self.train_loader,
@@ -433,7 +451,7 @@ class Stage1Trainer:
                 leave=False
             )
 
-            for batch in progress:
+            for batch_idx, batch in enumerate(progress):
                 image = batch["masked_image"].to(self.device)
                 mask = batch["mask"].to(self.device)
                 edge = batch["edge"].to(self.device)
@@ -588,12 +606,45 @@ class Stage1Trainer:
                             + current_weights["fm"] * fm_loss
                         )
 
+                monitor_gradient = (
+                    save_artifacts
+                    and self.gradient_enabled
+                    and batch_idx % self.gradient_interval == 0
+                )
+                if monitor_gradient:
+                    gradient_stats = compute_loss_gradient_stats(
+                        self.G,
+                        {
+                            "wbce": wbce_loss,
+                            "dice": dice_loss,
+                            "fm": fm_loss,
+                            "adv": adv_loss,
+                        },
+                        {
+                            "wbce": current_weights.get("wbce", 1.0),
+                            "dice": current_weights.get("dice", 0.0),
+                            "fm": current_weights.get("fm", 0.0),
+                            "adv": current_weights.get("adv", 0.0),
+                        },
+                        cosine_similarity=self.gradient_cosine,
+                    )
+
                 g_loss.backward()
 
-                nn.utils.clip_grad_norm_(
+                pre_clip_norm = nn.utils.clip_grad_norm_(
                     self.G.parameters(),
                     max_norm=1.0
                 )
+
+                if monitor_gradient:
+                    gradient_stats["total_pre_clip"] = pre_clip_norm.item()
+                    gradient_stats["total_post_clip"] = parameter_gradient_norm(
+                        self.G.parameters()
+                    )
+                    gradient_stats["clip_fraction"] = float(
+                        pre_clip_norm.item() > 1.0
+                    )
+                    gradient_records.append(gradient_stats)
 
                 self.opt_g.step()
 
@@ -659,6 +710,27 @@ class Stage1Trainer:
                         **metrics
                     }
                 )
+
+                if gradient_records:
+                    gradient_summary = average_gradient_stats(gradient_records)
+                    append_metrics(
+                        self.gradient_path,
+                        {
+                            "epoch": epoch + 1,
+                            "sampled_batches": len(gradient_records),
+                            **gradient_summary,
+                        },
+                    )
+                    for name, value in gradient_summary.items():
+                        if math.isfinite(value):
+                            self.writer.add_scalar(
+                                f"gradient/{name}", value, epoch + 1
+                            )
+                    if self.gradient_dashboard:
+                        update_gradient_dashboard(
+                            self.gradient_path,
+                            self.run_dir / "gradient_dashboard.png",
+                        )
 
                 self._save_tensorboard(
                     epoch,

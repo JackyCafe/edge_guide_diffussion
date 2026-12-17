@@ -24,7 +24,8 @@ class InpaintingDataset(Dataset):
         max_frac=0.45,
         channels='auto',
         edge_options=None,
-        fixed_mask=False
+        fixed_mask=False,
+        known_edge_source="original"
     ):
         """初始化元件並儲存必要的模型參數與執行狀態。"""
         manifest = Path(manifest)
@@ -38,6 +39,9 @@ class InpaintingDataset(Dataset):
         self.epoch = 0
         self.edge_options = dict(edge_options or {})
         self.fixed_mask = fixed_mask
+        self.known_edge_source = known_edge_source
+        if known_edge_source not in ("original", "masked"):
+            raise ValueError("Invalid known_edge_source")
         self.min_frac = min_frac
         self.max_frac = max_frac
         if channels == 'auto':
@@ -82,11 +86,12 @@ class InpaintingDataset(Dataset):
             self.max_frac
         )
         masked = image * (1 - mask) - mask
+        known = canny_edge(masked, **self.edge_options) if self.known_edge_source == "masked" else edge
         return {
             'image': image,
             'mask': mask,
             'edge': edge,
             'masked_image': masked,
-            'known_edge': edge * (1 - mask),
+            'known_edge': known * (1 - mask),
             'sample_id': path
         }

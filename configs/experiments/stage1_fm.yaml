@@ -1,0 +1,11 @@
+include: ../stage1.yaml
+
+stage: 1
+
+strategy:
+  kind: fixed
+  weights:
+    wbce: 1.0
+    dice: 1.0
+    fm: 0.1
+    adv: 0.0

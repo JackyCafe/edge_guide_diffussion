@@ -1,6 +1,10 @@
+
 include: base.yaml
 
 stage: 2
+
+dataset:
+  known_edge_source: masked
 
 training:
   epochs: 200
@@ -11,6 +15,17 @@ training:
   min_lr_ratio: 0.1
   checkpoint_every: 5
   val_every: 1
+
+model:
+  base_channels: 32
+  time_dim: 128
+
+  edge_generator:
+    residual_blocks: 8
+    dilations: [1, 2, 4, 8, 1, 2, 4, 8]
+
+  diffusion_unet:
+    depth: 4
 
 strategy:
   kind: fixed

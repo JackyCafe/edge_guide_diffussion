@@ -1,0 +1,4 @@
+include: stage1_v2_overfit.yaml
+
+loss:
+  pos_weight: 1.0

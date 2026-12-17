@@ -55,13 +55,14 @@ def evaluate_stage2(model, g1, schedule, loader, device, steps=50):
     model.eval()
     g1.eval()
     totals = {
-        "psnr": 0.0,
-        "ssim": 0.0,
-        "mae": 0.0,
-        "hole_psnr": 0.0,
-        "hole_mae": 0.0,
-        "boundary_mae": 0.0,
-        "known_mae": 0.0,
+      "psnr": 0.0,
+    "ssim": 0.0,
+    "mae": 0.0,
+    "hole_psnr": 0.0,
+    "hole_ssim": 0.0,
+    "hole_mae": 0.0,
+    "boundary_mae": 0.0,
+    "known_mae": 0.0,
     }
     sample_count = 0
 
@@ -91,13 +92,16 @@ def evaluate_stage2(model, g1, schedule, loader, device, steps=50):
         known_mask = 1.0 - mask
 
         batch_metrics = {
-            "psnr": masked_psnr(output, image, full_mask),
-            "ssim": masked_ssim(output, image, full_mask),
-            "mae": masked_mae(output, image, full_mask),
-            "hole_psnr": masked_psnr(output, image, mask),
-            "hole_mae": masked_mae(output, image, mask),
-            "boundary_mae": boundary_mae(output, image, mask),
-            "known_mae": masked_mae(output, image, known_mask),
+             "psnr": masked_psnr(output, image, full_mask),
+    "ssim": masked_ssim(output, image, full_mask),
+    "mae": masked_mae(output, image, full_mask),
+
+    "hole_psnr": masked_psnr(output, image, mask),
+    "hole_ssim": masked_ssim(output, image, mask),
+    "hole_mae": masked_mae(output, image, mask),
+
+    "boundary_mae": boundary_mae(output, image, mask),
+    "known_mae": masked_mae(output, image, known_mask),
         }
         for name, value in batch_metrics.items():
             totals[name] += value * batch_size

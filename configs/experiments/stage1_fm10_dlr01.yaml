@@ -1,0 +1,27 @@
+include: ../stage1.yaml
+
+stage: 1
+
+training:
+  lr: 5.0e-05
+  d_lr_ratio: 0.1
+
+model:
+  base_channels: 32
+  edge_generator:
+    residual_blocks: 8
+    dilations: [1, 2, 4, 8, 1, 2, 4, 8]
+
+strategy:
+  kind: fixed
+  weights:
+    wbce: 1.0
+    dice: 1.0
+    fm: 10.0
+    adv: 0.0
+
+loss:
+  pos_weight: 3.0
+
+preview:
+  fixed_index: 0

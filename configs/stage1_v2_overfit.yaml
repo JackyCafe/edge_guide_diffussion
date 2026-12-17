@@ -1,0 +1,12 @@
+include: stage1_v2.yaml
+dataset:
+  fixed_mask: true
+  overfit:
+    enabled: true
+    num_samples: 8
+    seed: 42
+training:
+  epochs: 100
+  batch_size: 2
+  num_workers: 0
+  warmup_epochs: 0
